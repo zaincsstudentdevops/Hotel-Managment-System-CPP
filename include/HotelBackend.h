@@ -58,6 +58,7 @@ public:
         std::vector<WaitingListEntrySnapshot>& entries,
         std::string& error
     ) const;
+    bool isDatabaseAvailable() const;
     DashboardSnapshot getDashboardSnapshot() const;
 
     bool addRoom(const Room& room, std::string& error);

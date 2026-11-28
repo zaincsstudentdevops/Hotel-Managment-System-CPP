@@ -24,6 +24,8 @@ Run it from the project root so it can find `frontend/`:
 Open `http://127.0.0.1:8080` in a browser. The server binds to loopback only;
 the original console executable and build task remain separate. Use one
 interface at a time because each process holds its own in-memory snapshot.
+The `/api/health` endpoint checks the live MariaDB connection as well as the
+HTTP server and returns `503` if the database is unavailable.
 
 ## Windows desktop launch
 

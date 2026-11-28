@@ -65,6 +65,10 @@ bool Database::isConnected() const {
     return connection != nullptr;
 }
 
+bool Database::ping() const {
+    return connection != nullptr && mysql_ping(connection) == 0;
+}
+
 MYSQL* Database::getConnection() const {
     return connection;
 }
