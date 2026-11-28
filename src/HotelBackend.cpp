@@ -244,6 +244,10 @@ bool HotelBackend::getWaitingListSnapshot(
     return waitingListRepository.loadEntrySnapshots(entries, error);
 }
 
+bool HotelBackend::isDatabaseAvailable() const {
+    return database.ping();
+}
+
 DashboardSnapshot HotelBackend::getDashboardSnapshot() const {
     DashboardSnapshot snapshot;
     const std::vector<Customer> allCustomers =

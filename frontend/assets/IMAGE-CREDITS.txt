@@ -13,6 +13,9 @@ https://images.pexels.com/photos/164595/pexels-photo-164595.jpeg
 room-deluxe.jpg
 https://images.pexels.com/photos/258154/pexels-photo-258154.jpeg
 
+room-deluxe-bedroom.jpg
+https://images.pexels.com/photos/262048/pexels-photo-262048.jpeg
+
 hotel-pool.jpg
 https://images.pexels.com/photos/189296/pexels-photo-189296.jpeg
 

@@ -952,7 +952,12 @@ void registerWaitingListRoutes(
 }
 
 void registerDashboardRoutes(httplib::Server& server, HotelBackend& backend) {
-    server.Get("/api/health", [](const auto&, auto& response) {
+    server.Get("/api/health", [&backend](const auto&, auto& response) {
+        if (!backend.isDatabaseAvailable()) {
+            sendError(response, 503, "MariaDB is unavailable.",
+                      "database_unavailable");
+            return;
+        }
         sendJson(response, 200, {{"status", "ok"}});
     });
 

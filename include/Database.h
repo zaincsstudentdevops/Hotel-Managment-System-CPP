@@ -14,6 +14,7 @@ public:
     bool connect();
     void disconnect();
     bool isConnected() const;
+    bool ping() const;
     MYSQL* getConnection() const;
 
 private:
