@@ -9,12 +9,21 @@
 #include "HotelBackend.h"
 #include "ReservationLinkedList.h"
 #include "WaitingQueue.h"
+#include "luxora_ai.h"
 
 #include <exception>
 #include <filesystem>
 #include <iostream>
 
 int main() {
+    std::string environmentError;
+    const std::filesystem::path environmentFile =
+        std::filesystem::current_path() / ".env";
+    if (!loadLuxoraEnvironment(environmentFile.string(), environmentError)) {
+        std::cerr << "Web server startup aborted. " << environmentError << '\n';
+        return 1;
+    }
+
     Database database;
     if (!database.connect()) {
         std::cerr << "Web server startup aborted because MariaDB is unavailable.\n";
@@ -49,6 +58,7 @@ int main() {
     };
     server.set_payload_max_length(1024 * 1024);
     registerHotelApi(server, backend);
+    registerLuxoraAiRoutes(server, backend);
     if (!server.set_mount_point("/", frontendDirectory.string())) {
         std::cerr << "Could not mount the frontend static files.\n";
         return 1;

@@ -54,8 +54,6 @@
         roomStatusFilter: 'All',
         bookingStatusFilter: 'All',
         reservationSearch: '',
-        aiLastReport: null,
-        pendingAiRoomBooking: null,
         activeCustomerId: null,
         pendingDeleteCustomerId: null,
         editingRoomNumber: null
@@ -74,9 +72,9 @@
           title: 'Rooms',
           subtitle: 'Room availability, categories, and nightly rates'
         },
-        'room-finder': {
-          title: 'AI Room Finder',
-          subtitle: 'Smart room recommendation by dates, guests, and budget'
+        'luxora-ai': {
+          title: 'Luxora AI',
+          subtitle: 'A conversational assistant for hotel intelligence, research, and more'
         },
         'reservations': {
           title: 'Reservations',
@@ -829,6 +827,188 @@
         `;
       }
 
+      function renderLuxoraMessages() {
+        const container = document.getElementById('luxoraChatMessages');
+        container.replaceChildren();
+
+        UIState.luxoraMessages.forEach(message => {
+          const article = document.createElement('article');
+          article.className = `luxora-message luxora-message-${message.role}`;
+
+          const label = document.createElement('div');
+          label.className = 'luxora-message-label';
+          label.textContent = message.role === 'user' ? 'You' : 'Luxora AI';
+          article.appendChild(label);
+
+          const text = document.createElement('p');
+          text.textContent = message.content;
+          article.appendChild(text);
+
+          if (message.role === 'assistant' && Array.isArray(message.sources) && message.sources.length) {
+            const sources = document.createElement('div');
+            sources.className = 'luxora-message-sources';
+            const heading = document.createElement('strong');
+            heading.textContent = 'Internet sources';
+            sources.appendChild(heading);
+            message.sources.forEach(source => {
+              let parsedUrl;
+              try {
+                parsedUrl = new URL(source.url);
+              } catch (error) {
+                return;
+              }
+              if (!['http:', 'https:'].includes(parsedUrl.protocol)) return;
+              const link = document.createElement('a');
+              link.href = parsedUrl.href;
+              link.target = '_blank';
+              link.rel = 'noopener noreferrer';
+              link.textContent = source.title || parsedUrl.hostname;
+              sources.appendChild(link);
+            });
+            article.appendChild(sources);
+          }
+
+          if (message.role === 'assistant' && message.meta) {
+            const meta = document.createElement('div');
+            meta.className = 'luxora-message-meta';
+            meta.textContent = [
+              message.meta.hotelDataUsed ? 'Hotel data used' : '',
+              message.meta.ucsUsed ? 'UCS recommendations included' : '',
+              message.meta.internetSearchUsed ? 'Internet search used' : ''
+            ].filter(Boolean).join(' · ');
+            if (meta.textContent) article.appendChild(meta);
+          }
+          container.appendChild(article);
+        });
+
+        container.scrollTop = container.scrollHeight;
+      }
+
+      function appendLuxoraError(message) {
+        const container = document.getElementById('luxoraChatMessages');
+        const article = document.createElement('article');
+        article.className = 'luxora-message luxora-message-error';
+        const label = document.createElement('div');
+        label.className = 'luxora-message-label';
+        label.textContent = 'Luxora AI unavailable';
+        const text = document.createElement('p');
+        text.textContent = message;
+        article.append(label, text);
+        container.appendChild(article);
+        container.scrollTop = container.scrollHeight;
+      }
+
+      async function refreshLuxoraAiStatus() {
+        const status = document.getElementById('luxoraAiStatus');
+        try {
+          const response = await fetch('/api/luxora/status', {
+            headers: { Accept: 'application/json' }
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error || 'AI status could not be checked.');
+          status.textContent = result.ai_configured
+            ? 'AI configured · Internet search available'
+            : 'AI not configured · Set LUXORA_OPENAI_API_KEY';
+          status.title = result.ai_configured
+            ? `Model: ${result.model}`
+            : 'The assistant will not answer until an API key is configured on the backend.';
+        } catch (error) {
+          status.textContent = 'AI connection unavailable';
+          status.title = error.message || 'The assistant status could not be checked.';
+        }
+      }
+
+      function luxoraStayPreferences() {
+        const checkIn = document.getElementById('aiCheckInInput').value;
+        const checkOut = document.getElementById('aiCheckOutInput').value;
+        if (LuxoraDataService.computeNights(checkIn, checkOut) <= 0) {
+          throw new Error('Choose a check-out date after check-in before including UCS recommendations.');
+        }
+        return {
+          check_in_date: checkIn,
+          check_out_date: checkOut,
+          number_of_guests: Number(document.getElementById('aiGuestsSelect').value),
+          category: document.getElementById('aiCategorySelect').value,
+          maximum_budget_per_night: toPKR(
+            Number(document.getElementById('aiBudgetNumeric').value) || 0,
+            UIState.currency
+          )
+        };
+      }
+
+      async function submitLuxoraMessage(message) {
+        const requestBody = {
+          message,
+          history: UIState.luxoraMessages.slice(-12).map(item => ({
+            role: item.role,
+            content: item.content
+          })),
+          search_internet: document.getElementById('luxoraInternetSearch').checked,
+          use_room_finder: document.getElementById('luxoraUseUcs').checked
+        };
+        if (requestBody.use_room_finder) {
+          requestBody.room_preferences = luxoraStayPreferences();
+        }
+
+        const response = await fetch('/api/luxora/chat', {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify(requestBody)
+        });
+        const result = await response.json();
+        if (!response.ok) {
+          const error = new Error(result.error || 'Luxora AI could not complete the request.');
+          error.status = response.status;
+          throw error;
+        }
+        return result;
+      }
+
+      async function sendLuxoraMessage() {
+        const input = document.getElementById('luxoraChatInput');
+        const button = document.getElementById('luxoraSendButton');
+        const message = input.value.trim();
+        if (!message) return;
+
+        button.disabled = true;
+        input.disabled = true;
+        const loading = document.createElement('div');
+        loading.className = 'luxora-chat-loading';
+        loading.textContent = 'Luxora is preparing your answer…';
+        const messages = document.getElementById('luxoraChatMessages');
+        messages.appendChild(loading);
+        messages.scrollTop = messages.scrollHeight;
+
+        try {
+          const result = await submitLuxoraMessage(message);
+          UIState.luxoraMessages.push(
+            { role: 'user', content: message },
+            {
+              role: 'assistant',
+              content: result.answer,
+              sources: result.sources || [],
+              meta: {
+                hotelDataUsed: Boolean(result.hotel_data_used),
+                ucsUsed: Boolean(result.ucs_used),
+                internetSearchUsed: Boolean(result.internet_search_used)
+              }
+            }
+          );
+          input.value = '';
+          renderLuxoraMessages();
+        } catch (error) {
+          appendLuxoraError(error.message || 'Please try again in a moment.');
+        } finally {
+          loading.remove();
+          button.disabled = false;
+          input.disabled = false;
+          input.focus();
+        }
+      }
+
       function renderAiResultsStage() {
         const stage = document.getElementById('aiResultsStage');
         if (!UIState.aiLastReport) {
@@ -1302,85 +1482,6 @@
       }
 
       /* ----------------------------------------------------------------------
-         8. QUICK ROOM FINDER DRAWER (BOTTOM-RIGHT LAUNCHER)
-         ---------------------------------------------------------------------- */
-      function openQuickFinderDrawer() {
-        document.getElementById('qdBudgetLabel').textContent = `Max Budget Per Night (${UIState.currency})`;
-        const converted = fromPKR(150000, UIState.currency);
-        document.getElementById('qdBudget').value =
-          UIState.currency === 'PKR' ? Math.round(converted) : converted.toFixed(0);
-        document.getElementById('quickFinderBackdrop').classList.add('open');
-        runQuickDrawerSearch();
-      }
-
-      function closeQuickFinderDrawer() {
-        document.getElementById('quickFinderBackdrop').classList.remove('open');
-      }
-
-      async function runQuickDrawerSearch() {
-        const checkIn = document.getElementById('qdCheckIn').value;
-        const checkOut = document.getElementById('qdCheckOut').value;
-        const guests = Number(document.getElementById('qdGuests').value);
-        const budgetEntered = Number(document.getElementById('qdBudget').value) || 0;
-        const maxBudgetPKR = toPKR(budgetEntered, UIState.currency);
-
-        const res = await LuxoraDataService.searchOptimalRooms({
-          checkIn,
-          checkOut,
-          guests,
-          category: 'Any',
-          maxBudgetPKR,
-          priority: 'lowest-cost'
-        });
-
-        const target = document.getElementById('quickDrawerResults');
-        if (!res.ok) {
-          target.innerHTML = `<div class="empty-state">${escapeHtml(res.message)}</div>`;
-          return;
-        }
-
-        const matches = res.data.matches;
-        if (matches.length === 0) {
-          target.innerHTML = `<div class="empty-state">No available rooms found within ${formatCurrency(maxBudgetPKR)} per night.</div>`;
-          return;
-        }
-
-        target.innerHTML = `
-          <div style="font-size:0.74rem;font-weight:700;text-transform:uppercase;color:var(--text-secondary);margin-bottom:8px;">
-            Recommended Rooms (${matches.length})
-          </div>
-          ${matches.map((rm, idx) => `
-            <div style="border:1px solid ${idx === 0 ? 'var(--gold-primary)' : 'var(--border-hairline)'};background:${idx === 0 ? 'var(--champagne-ivory)' : '#FFFFFF'};border-radius:var(--radius-md);padding:13px 15px;margin-bottom:10px;">
-              <div style="display:flex;justify-content:space-between;align-items:center;">
-                <div>
-                  <div style="display:flex;align-items:center;gap:6px;">
-                    ${idx === 0 ? '<span class="badge badge-gold">★ Best Match</span>' : ''}
-                    <strong class="font-mono">Room ${rm.roomNumber}</strong>
-                    <span style="font-size:0.75rem;color:var(--text-secondary);">(${escapeHtml(rm.category)})</span>
-                  </div>
-                  <div class="font-mono" style="font-size:0.76rem;color:var(--text-secondary);margin-top:3px;">
-                    ${formatCurrency(rm.ratePKR)}/night · ${rm.nights} nights
-                  </div>
-                </div>
-                <div style="text-align:right;">
-                  <div class="font-mono" style="font-weight:700;font-size:0.95rem;">${formatCurrency(rm.totalStayPKR)}</div>
-                  <button
-                    type="button"
-                    class="btn btn-primary btn-sm"
-                    style="margin-top:6px;"
-                    data-quick-drawer-book="${rm.roomNumber}"
-                    data-qd-in="${checkIn}"
-                    data-qd-out="${checkOut}">
-                    Book Room
-                  </button>
-                </div>
-              </div>
-            </div>
-          `).join('')}
-        `;
-      }
-
-      /* ----------------------------------------------------------------------
          9. NAVIGATION, OPENING REVEAL & RENDER ORCHESTRATION
          ---------------------------------------------------------------------- */
       function playOpeningCinemaReveal() {
@@ -1402,8 +1503,6 @@
         renderDashboard();
         renderCustomers();
         renderRooms();
-        syncAiBudgetControls(false);
-        renderAiResultsStage();
         syncReservationFormDropdowns();
         renderReservations();
         syncPaymentSelect();
@@ -1428,10 +1527,6 @@
 
       function navigateToSection(sectionId, focusElementId = null) {
         if (!PAGE_META[sectionId]) return;
-
-        if (sectionId !== 'room-finder') {
-          document.body.classList.remove('standalone-mode');
-        }
 
         const isSame = UIState.activeSection === sectionId;
         UIState.activeSection = sectionId;
@@ -1498,13 +1593,9 @@
         const tomorrow = isoOffsetDate(1);
         const fourDays = isoOffsetDate(4);
 
-        document.getElementById('aiCheckInInput').value = tomorrow;
-        document.getElementById('aiCheckOutInput').value = fourDays;
         document.getElementById('bookingCheckInInput').value = tomorrow;
         document.getElementById('bookingCheckOutInput').value = fourDays;
         document.getElementById('wlDateInput').value = tomorrow;
-        document.getElementById('qdCheckIn').value = tomorrow;
-        document.getElementById('qdCheckOut').value = fourDays;
       }
 
       function syncNewRoomCapacity() {
@@ -1523,44 +1614,11 @@
         // Replay Intro
         document.getElementById('btnReplayIntro').addEventListener('click', playOpeningCinemaReveal);
 
-        // Standalone Presentation Mode
-        document.getElementById('btnEnterStandalone').addEventListener('click', () => {
-          document.body.classList.add('standalone-mode');
-          showToast('AI Room Finder opened in Standalone Presentation Mode.');
-        });
-
-        document.getElementById('btnExitStandalone').addEventListener('click', () => {
-          document.body.classList.remove('standalone-mode');
-        });
-
-        // Floating Bottom-Right AI Room Finder Launcher & Drawer
-        document.getElementById('floatingAiLauncher').addEventListener('click', openQuickFinderDrawer);
-        document.getElementById('btnCloseQuickDrawer').addEventListener('click', closeQuickFinderDrawer);
-        document.getElementById('btnCloseQuickDrawerFooter').addEventListener('click', closeQuickFinderDrawer);
-        document.getElementById('quickFinderBackdrop').addEventListener('click', e => {
-          if (e.target === e.currentTarget) closeQuickFinderDrawer();
-        });
-
-        document.getElementById('btnOpenFullAiStudio').addEventListener('click', () => {
-          closeQuickFinderDrawer();
-          navigateToSection('room-finder');
-        });
-
-        document.getElementById('formQuickDrawerSearch').addEventListener('submit', async e => {
-          e.preventDefault();
-          await runQuickDrawerSearch();
-        });
-
         // Live PKR / USD / AED Currency Switcher
         document.querySelectorAll('.currency-opt').forEach(btn => {
           btn.addEventListener('click', () => {
             const nextCode = btn.getAttribute('data-currency');
             if (nextCode === UIState.currency) return;
-
-            const currentBudgetPKR = toPKR(
-              Number(document.getElementById('aiBudgetNumeric').value) || 160000,
-              UIState.currency
-            );
 
             UIState.currency = nextCode;
 
@@ -1569,10 +1627,6 @@
               opt.classList.toggle('active', active);
               opt.setAttribute('aria-pressed', String(active));
             });
-
-            const convertedBudget = fromPKR(currentBudgetPKR, nextCode);
-            document.getElementById('aiBudgetNumeric').value =
-              nextCode === 'PKR' ? Math.round(convertedBudget) : convertedBudget.toFixed(0);
 
             renderAllSections();
             showToast(`Currency switched to ${nextCode}.`);
@@ -1661,27 +1715,6 @@
             return;
           }
 
-          const aiBookBtn = e.target.closest('[data-ai-book-room]');
-          if (aiBookBtn) {
-            openAiBookRoomModal(
-              aiBookBtn.getAttribute('data-ai-book-room'),
-              aiBookBtn.getAttribute('data-ai-checkin'),
-              aiBookBtn.getAttribute('data-ai-checkout')
-            );
-            return;
-          }
-
-          const quickDrawerBookBtn = e.target.closest('[data-quick-drawer-book]');
-          if (quickDrawerBookBtn) {
-            closeQuickFinderDrawer();
-            openAiBookRoomModal(
-              quickDrawerBookBtn.getAttribute('data-quick-drawer-book'),
-              quickDrawerBookBtn.getAttribute('data-qd-in'),
-              quickDrawerBookBtn.getAttribute('data-qd-out')
-            );
-            return;
-          }
-
           const statusResBtn = e.target.closest('[data-next-res-status]');
           if (statusResBtn) {
             const id = statusResBtn.getAttribute('data-status-res-id');
@@ -1731,7 +1764,6 @@
         document.addEventListener('keydown', e => {
           if (e.key === 'Escape') {
             document.querySelectorAll('.modal-overlay.open').forEach(m => m.classList.remove('open'));
-            closeQuickFinderDrawer();
             closeMobileDrawer();
           }
         });
@@ -1871,121 +1903,6 @@
           document.querySelectorAll('#roomStatusTabs .tab-pill').forEach(p => p.classList.toggle('active', p === pill));
           renderRooms();
           refreshScrollRevealElements();
-        });
-
-        // AI Room Finder Budget Sync & Animated 4-Step Search
-        document.getElementById('aiBudgetNumeric').addEventListener('input', () => syncAiBudgetControls(false));
-        document.getElementById('aiBudgetSlider').addEventListener('input', () => syncAiBudgetControls(true));
-
-        document.getElementById('formAiRoomFinder').addEventListener('submit', async e => {
-          e.preventDefault();
-          const checkIn = document.getElementById('aiCheckInInput').value;
-          const checkOut = document.getElementById('aiCheckOutInput').value;
-          const guests = Number(document.getElementById('aiGuestsSelect').value);
-          const category = document.getElementById('aiCategorySelect').value;
-          const budgetEntered = Number(document.getElementById('aiBudgetNumeric').value) || 0;
-          const maxBudgetPKR = toPKR(budgetEntered, UIState.currency);
-
-          if (LuxoraDataService.computeNights(checkIn, checkOut) <= 0) {
-            showToast('Check-out date must be after check-in date.', 'amber');
-            return;
-          }
-
-          const runBtn = document.getElementById('btnRunAiSearch');
-          const stage = document.getElementById('aiResultsStage');
-          runBtn.disabled = true;
-
-          const steps = [
-            'Checking room availability across selected dates',
-            'Verifying guest capacity and category preferences',
-            'Comparing total stay cost against budget',
-            'Running Uniform Cost Search'
-          ];
-
-          stage.innerHTML = `
-            <div class="eval-progress-card">
-              <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.1em;color:var(--gold-primary);">
-                ✦ Evaluating Rooms
-              </div>
-              <div class="font-serif" style="font-size:1.35rem;font-weight:700;margin-top:2px;margin-bottom:12px;">
-                Finding Your Best Room Matches...
-              </div>
-              ${steps.map((label, idx) => `
-                <div id="aiEvalRow-${idx}" class="eval-step-row ${idx === 0 ? 'active' : ''}">
-                  <span class="eval-bullet">${idx === 0 ? '' : idx + 1}</span>
-                  <span>${label}</span>
-                </div>
-              `).join('')}
-            </div>
-          `;
-
-          const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-          const interval = reduced ? 20 : 165;
-
-          steps.forEach((_, idx) => {
-            if (idx === 0) return;
-            setTimeout(() => {
-              const prev = document.getElementById(`aiEvalRow-${idx - 1}`);
-              if (prev) {
-                prev.classList.remove('active');
-                prev.classList.add('done');
-                prev.querySelector('.eval-bullet').textContent = '✓';
-              }
-              const curr = document.getElementById(`aiEvalRow-${idx}`);
-              if (curr) {
-                curr.classList.add('active');
-                curr.querySelector('.eval-bullet').textContent = '';
-              }
-            }, idx * interval);
-          });
-
-          setTimeout(async () => {
-            const response = await LuxoraDataService.searchOptimalRooms({
-              checkIn,
-              checkOut,
-              guests,
-              category,
-              maxBudgetPKR
-            });
-            runBtn.disabled = false;
-            if (!response.ok) {
-              showToast(response.message, 'amber');
-              return;
-            }
-            UIState.aiLastReport = response.data;
-            renderAiResultsStage();
-          }, steps.length * interval + (reduced ? 20 : 110));
-        });
-
-        // Confirm Booking from AI Room Finder Modal
-        document.getElementById('btnConfirmAiRoomBooking').addEventListener('click', async () => {
-          if (!UIState.pendingAiRoomBooking) return;
-          const customerId = document.getElementById('aiBookCustomerSelect').value;
-          const { roomNumber, checkIn, checkOut } = UIState.pendingAiRoomBooking;
-
-          const res = await LuxoraDataService.createReservation({
-            customerId,
-            roomNumber,
-            checkIn,
-            checkOut
-          });
-
-          if (!res.ok) {
-            showToast(res.message, 'amber');
-            return;
-          }
-
-          document.getElementById('aiBookRoomModal').classList.remove('open');
-          document.body.classList.remove('standalone-mode');
-
-          if (UIState.aiLastReport) {
-            const refreshed = await LuxoraDataService.searchOptimalRooms(UIState.aiLastReport);
-            if (refreshed.ok) UIState.aiLastReport = refreshed.data;
-          }
-
-          renderAllSections();
-          navigateToSection('reservations');
-          showToast(`Room ${roomNumber} booked (${res.data.reservationId}).`);
         });
 
         // Reservations Form, Search & Status Tabs

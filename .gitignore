@@ -3,6 +3,9 @@
 *.exe
 *.o
 *.out
+.env
+.env.*
+!.env.example
 
 # Ignore VS Code local settings folder
 .vscode/
