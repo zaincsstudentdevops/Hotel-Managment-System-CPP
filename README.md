@@ -115,12 +115,26 @@ The source filenames `Reaervation.cpp` and `ReservationLinkList.cpp` are spelled
 - `Room`, `Customer`, `Reservation`, and `Payment` contain the hotel domain models.
 - `SmartRoomFinder` applies the customer requirements and orders valid room goals with a minimum-cost priority queue.
 
-## Smart Room Finder
+## Luxora AI and Uniform Cost Search
 
-The web dashboard provides **Smart Room Finder** in its navigation. It posts
-the guest count, nightly budget, optional category, and requested dates to
-`POST /api/smart-room-finder`. The C++ API calls `HotelBackend`, which passes
-its current room and reservation snapshots to `SmartRoomFinder`.
+The **Luxora AI** workspace is a streaming, general-purpose conversational
+assistant. Its C++ backend calls a configurable OpenAI-compatible Chat
+Completions provider, uses function/tool calling for hotel data and current
+web research, and keeps API credentials server-side. Configure
+`LUXORA_AI_API_KEY`, `LUXORA_AI_MODEL`, and optionally `LUXORA_AI_BASE_URL`
+in the web-server process environment as described in [web/BUILD.md](web/BUILD.md).
+The UI conversation history is kept in memory for the current browser session.
+
+The AI hotel tools are read-only and use controlled `HotelBackend` snapshots
+and operations. They do not have direct database access and cannot modify
+customers, rooms, reservations, payments, or the waiting list. Existing
+management workflows remain the only way to change records.
+
+The former standalone room-preference interface has been replaced by natural
+language. When a question includes dates, guest count, and budget, Luxora can
+call the existing `SmartRoomFinder` through `HotelBackend` to produce room
+recommendations. The existing `POST /api/smart-room-finder` endpoint and the
+Uniform Cost Search algorithm remain unchanged.
 
 The data model has no individual room capacity field. The finder therefore
 uses the explicitly configured category capacities: Single accommodates one
