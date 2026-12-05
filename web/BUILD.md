@@ -29,47 +29,51 @@ HTTP server and returns `503` if the database is unavailable.
 
 ## Luxora AI configuration
 
-Luxora AI streams responses from an OpenAI-compatible Chat Completions API
-using server-side function calling. `LUXORA_AI_BASE_URL` and `LUXORA_AI_MODEL`
-allow a compatible provider or model to be selected without rebuilding. The
-default is OpenAI. Web search uses real DuckDuckGo results and does not require
-a separate search API subscription. The backend verifies TLS certificates,
-keeps provider credentials out of the browser, and reports missing
-credentials, connection failures, provider errors, and rate limits.
-
-The backend reads `.env` from the project root when it starts. Copy
-`.env.example` to `.env` and replace the placeholder with your own provider
-key. Keep `.env` local; it is ignored by Git. Existing process environment
-variables take precedence over values in `.env`.
+Luxora AI streams local Ollama chat responses by default. It does not need a
+cloud API key. The backend reads `.env` from the project root when it starts;
+the selected model must already be installed in Ollama. Existing process
+environment variables take precedence over values in `.env`.
 
 ```powershell
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-# Edit .env and set LUXORA_AI_API_KEY to your provider key.
+# Set OLLAMA_MODEL to an exact installed name shown by `ollama list`.
 .\hotel_web_ucrt64.exe
 ```
 
-You can instead configure the key in the backend process environment:
+Local configuration:
 
 ```powershell
-$env:LUXORA_AI_API_KEY = "your provider API key"
+$env:AI_PROVIDER = "ollama"
+$env:OLLAMA_BASE_URL = "http://localhost:11434"
+$env:OLLAMA_MODEL = "qwen2.5-coder:1.5b"
 .\hotel_web_ucrt64.exe
 ```
 
-In either case, start the executable from the project root and restart it
-after changing configuration. The browser never receives or stores the key.
-For the default provider, create an OpenAI API key and enable API billing on
-that account. Other providers must expose a compatible
-`/chat/completions` endpoint with streaming and tool calling. Restart the
-server after changing environment variables.
+Restart the server after changing configuration. The frontend never connects
+directly to Ollama. For an optional OpenAI-compatible provider, set
+`AI_PROVIDER=openai-compatible`, `LUXORA_AI_API_KEY`, `LUXORA_AI_MODEL`, and
+`LUXORA_AI_BASE_URL`; cloud credentials remain server-side.
 
-The assistant chooses when to search the web or read hotel data. Hotel tools
-use controlled `HotelBackend` methods and expose only the data needed for an
-answer. Customer contact and identity-document fields are never supplied to
-the AI. Hotel operations are read-only; record changes must use the existing
-management workflows.
+Hotel questions receive verified facts from the existing in-memory
+`HotelBackend` snapshot. The AI also has allowlisted read-only functions for
+hotel summaries, room recommendations, customer and reservation lookups,
+payments, waiting-list summaries, and public web search. These functions do
+not allow arbitrary SQL or record changes. Customer phone, email, and
+identity-document fields are not supplied to the AI. Web research uses the
+existing DuckDuckGo integration and does not require a paid search API.
 
-The endpoint's missing-key and input-validation behavior can be tested without
-MariaDB or an OpenAI account:
+Project-source retrieval scans the current `main.cpp`, `include/`, `src/`,
+`web/`, `frontend/`, `database/`, and README source for each project-source
+question. It
+excludes Git metadata, dependencies, assets, backups, build output, and
+secrets, chunks files with line numbers, then ranks sparse TF-IDF vectors.
+Changes are picked up automatically on the next request. Ollama on this
+computer returns HTTP 501 for `/api/embed`, so this lightweight local vector
+retrieval is used instead of dense Ollama embeddings; no embedding model is
+downloaded or installed.
+
+The endpoint's input validation, local provider errors, and environment loading
+can be tested with:
 
 ```powershell
 C:\msys64\ucrt64\bin\g++.exe -std=c++17 -Wall -Wextra -pedantic -DCPPHTTPLIB_OPENSSL_SUPPORT -Iinclude -Ithird_party -IC:\msys64\ucrt64\include\mariadb web\luxora_ai_test.cpp web\luxora_ai.cpp src\*.cpp -LC:\msys64\ucrt64\lib -lmariadb -lssl -lcrypto -lcrypt32 -lws2_32 -o luxora_ai_test.exe

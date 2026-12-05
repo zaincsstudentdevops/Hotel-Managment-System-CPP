@@ -117,12 +117,12 @@ The source filenames `Reaervation.cpp` and `ReservationLinkList.cpp` are spelled
 
 ## Luxora AI and Uniform Cost Search
 
-The **Luxora AI** workspace is a streaming, general-purpose conversational
-assistant. Its C++ backend calls a configurable OpenAI-compatible Chat
-Completions provider, uses function/tool calling for hotel data and current
-web research, and keeps API credentials server-side. Configure
-`LUXORA_AI_API_KEY`, `LUXORA_AI_MODEL`, and optionally `LUXORA_AI_BASE_URL`
-in the web-server process environment as described in [web/BUILD.md](web/BUILD.md).
+The **Luxora AI** workspace is a streaming hotel and project assistant. Its
+C++ backend supports local Ollama chat without a cloud API key, provides
+read-only hotel data and DuckDuckGo web-search tools, and retrieves current
+project source excerpts using a local TF-IDF index. Configure `AI_PROVIDER`,
+`OLLAMA_BASE_URL`, and `OLLAMA_MODEL` in the project-root `.env` file as
+described in [web/BUILD.md](web/BUILD.md).
 The UI conversation history is kept in memory for the current browser session.
 
 The AI hotel tools are read-only and use controlled `HotelBackend` snapshots

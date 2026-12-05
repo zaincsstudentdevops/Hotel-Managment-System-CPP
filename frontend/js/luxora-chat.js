@@ -119,10 +119,35 @@
     if (Array.isArray(message.sources) && message.sources.length) {
       const sources = document.createElement('div');
       sources.className = 'luxora-message-sources';
-      const title = document.createElement('strong');
-      title.textContent = 'Web sources';
-      sources.appendChild(title);
-      message.sources.forEach(source => {
+      const projectSources = message.sources.filter(source =>
+        source && source.kind === 'project'
+      );
+      const webSources = message.sources.filter(source =>
+        source && source.kind !== 'project'
+      );
+      if (projectSources.length) {
+        const title = document.createElement('strong');
+        title.textContent = 'Project source excerpts';
+        sources.appendChild(title);
+        projectSources.forEach(source => {
+          if (typeof source.path !== 'string' ||
+              typeof source.excerpt !== 'string') return;
+          const details = document.createElement('details');
+          details.className = 'luxora-message-source-code';
+          const summary = document.createElement('summary');
+          summary.textContent = `${source.path}:${source.first_line}-${source.last_line}`;
+          const code = document.createElement('pre');
+          code.textContent = source.excerpt;
+          details.append(summary, code);
+          sources.appendChild(details);
+        });
+      }
+      if (webSources.length) {
+        const title = document.createElement('strong');
+        title.textContent = 'Web sources';
+        sources.appendChild(title);
+      }
+      webSources.forEach(source => {
         let url;
         try {
           url = new URL(source.url);
@@ -144,13 +169,15 @@
       article.appendChild(sources);
     }
 
-    if (message.meta && (message.meta.hotelDataUsed || message.meta.internetSearchUsed)) {
+    if (message.meta && (message.meta.hotelDataUsed ||
+        message.meta.internetSearchUsed || message.meta.sourceCodeUsed)) {
       const meta = document.createElement('div');
       meta.className = 'luxora-message-meta';
       const details = [];
       if (message.meta.hotelDataUsed) details.push('Hotel data');
       if (message.meta.ucsUsed) details.push('UCS recommendation');
       if (message.meta.internetSearchUsed) details.push('Web research');
+      if (message.meta.sourceCodeUsed) details.push('Project source');
       meta.textContent = `Used: ${details.join(' · ')}`;
       article.appendChild(meta);
     }
@@ -163,11 +190,12 @@
     copy.textContent = 'Copy';
     copy.addEventListener('click', () => copyMessage(message.content || '', copy));
     actions.appendChild(copy);
-    if (message.status === 'complete' && isLatestAssistant(message.id)) {
+    if (['complete', 'error', 'stopped'].includes(message.status) &&
+        isLatestAssistant(message.id)) {
       const regenerate = document.createElement('button');
       regenerate.type = 'button';
       regenerate.className = 'luxora-response-action';
-      regenerate.textContent = 'Regenerate';
+      regenerate.textContent = message.status === 'complete' ? 'Regenerate' : 'Try again';
       regenerate.addEventListener('click', regenerateLastResponse);
       actions.appendChild(regenerate);
     }
@@ -444,7 +472,7 @@
     const controller = new AbortController();
     state.request = controller;
     setBusy(true);
-    setToolStatus('Connecting securely to Luxora…');
+    setToolStatus('Connecting to your local Luxora AI…');
     try {
       const response = await fetch('/api/luxora/chat', {
         method: 'POST',
@@ -484,7 +512,8 @@
           assistantMessage.meta = {
             hotelDataUsed: Boolean(payload.hotel_data_used),
             ucsUsed: Boolean(payload.ucs_used),
-            internetSearchUsed: Boolean(payload.internet_search_used)
+            internetSearchUsed: Boolean(payload.internet_search_used),
+            sourceCodeUsed: Boolean(payload.source_code_used)
           };
           assistantMessage.status = 'complete';
           completed = true;
@@ -571,13 +600,16 @@
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || `Status request failed with HTTP ${response.status}.`);
       if (result.ai_configured) {
-        status.textContent = `AI ready · ${result.model || 'Configured model'} · Web research available`;
+        status.textContent = `${result.provider === 'Ollama (local)' ? 'Local AI configured' : 'AI ready'} · ${result.model || 'Configured model'} · Web research available`;
         status.dataset.state = 'ready';
         status.title = `Provider: ${result.provider || 'OpenAI-compatible'}${result.model ? ` · Model: ${result.model}` : ''}`;
       } else {
-        status.textContent = 'AI provider not configured';
+        status.textContent = result.provider === 'Ollama (local)'
+          ? 'Local Ollama unavailable'
+          : 'AI provider not configured';
         status.dataset.state = 'error';
-        status.title = 'Set LUXORA_AI_API_KEY in the project-root .env file or backend process environment, then restart the server.';
+        status.title = result.configuration_error ||
+          'Configure an AI provider in the project-root .env file, then restart the server.';
       }
     } catch (error) {
       status.textContent = 'AI connection unavailable';

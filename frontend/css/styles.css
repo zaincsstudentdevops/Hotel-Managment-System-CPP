@@ -2234,6 +2234,28 @@
       white-space: nowrap;
     }
 
+    .luxora-message-source-code {
+      color: #527b6b;
+      font-size: 0.69rem;
+    }
+
+    .luxora-message-source-code summary {
+      cursor: pointer;
+    }
+
+    .luxora-message-source-code pre {
+      max-height: 260px;
+      overflow: auto;
+      margin: 6px 0;
+      padding: 8px;
+      border-radius: 6px;
+      background: #f3f1ec;
+      color: #454942;
+      font-size: 0.66rem;
+      line-height: 1.45;
+      white-space: pre;
+    }
+
     .luxora-message-error {
       padding: 10px 12px;
       border: 1px solid #ead8bd;

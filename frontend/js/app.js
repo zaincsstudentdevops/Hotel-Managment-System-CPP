@@ -907,11 +907,13 @@
           const result = await response.json();
           if (!response.ok) throw new Error(result.error || 'AI status could not be checked.');
           status.textContent = result.ai_configured
-            ? 'AI configured · Internet search available'
-            : 'AI not configured · Set LUXORA_OPENAI_API_KEY';
+            ? `${result.provider === 'Ollama (local)' ? 'Local AI configured' : 'AI configured'} · Internet search available`
+            : result.provider === 'Ollama (local)'
+              ? 'Local Ollama unavailable'
+              : 'AI provider not configured';
           status.title = result.ai_configured
-            ? `Model: ${result.model}`
-            : 'The assistant will not answer until an API key is configured on the backend.';
+            ? `Provider: ${result.provider} · Model: ${result.model}`
+            : result.configuration_error || 'Configure the AI provider on the backend.';
         } catch (error) {
           status.textContent = 'AI connection unavailable';
           status.title = error.message || 'The assistant status could not be checked.';
